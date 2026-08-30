@@ -1,11 +1,30 @@
-from datetime import timedelta
 import io
-from datetime import datetime
-from typing import List, Dict, Any
+from datetime import datetime, timedelta
+from typing import Any, Dict, List
+
 import xlsxwriter
 
 from app.core.config import settings
 from app.core.yandex_client import YandexDiskClient
+
+# Константы модуля: форматы и заголовки
+TITLE_FORMAT_PARAMS = {'bold': True, 'font_size': 14}
+HEADER_FORMAT_PARAMS = {
+    'bold': True,
+    'bg_color': '#2F75B5',
+    'font_color': 'white',
+    'border': 1,
+    'align': 'center',
+}
+CELL_FORMAT_PARAMS = {'border': 1, 'align': 'center'}
+TOTAL_FORMAT_PARAMS = {
+    'bold': True,
+    'bg_color': '#D9E1F2',
+    'border': 1,
+    'align': 'center',
+}
+
+HEADERS = ['Название проекта', 'Время сбора', 'Описание']
 
 
 def format_time_delta(delta: timedelta) -> str:
@@ -25,6 +44,10 @@ async def create_simple_report(
     yandex_client: YandexDiskClient,
     projects: List[Dict[str, Any]],
 ) -> str:
+    if projects is None:
+        raise ValueError('Параметр projects не может быть None')
+    if not isinstance(projects, list):
+        raise TypeError('projects должен быть списком')
     now_str = datetime.now().strftime(settings.report_format)
     safe_name = (
         f'report_{now_str}'
@@ -32,46 +55,39 @@ async def create_simple_report(
         .replace(' ', '_')
         .replace('/', '-')
     )
-
+    max_name_length = 255
+    if len(safe_name) > max_name_length:
+        safe_name = safe_name[:max_name_length]
     upload_url, file_path = await yandex_client.create_excel_file(
-        safe_name, folder='QRKot Reports'
+        safe_name,
+        folder='QRKot Reports',
     )
-
     output = io.BytesIO()
     workbook = xlsxwriter.Workbook(output)
     worksheet = workbook.add_worksheet('Projects')
-
-    title_format = workbook.add_format({'bold': True, 'font_size': 14})
-    header_format = workbook.add_format({
-        'bold': True,
-        'bg_color': '#2F75B5',
-        'font_color': 'white',
-        'border': 1,
-        'align': 'center',
-    })
-    cell_format = workbook.add_format({'border': 1, 'align': 'center'})
-    total_format = workbook.add_format({
-        'bold': True,
-        'bg_color': '#D9E1F2',
-        'border': 1,
-        'align': 'center',
-    })
-
+    title_format = workbook.add_format(TITLE_FORMAT_PARAMS)
+    header_format = workbook.add_format(HEADER_FORMAT_PARAMS)
+    cell_format = workbook.add_format(CELL_FORMAT_PARAMS)
+    total_format = workbook.add_format(TOTAL_FORMAT_PARAMS)
     worksheet.merge_range(
         'A1:C1', f'Отчёт по проектам — {now_str}', title_format)
 
-    headers = ['Название проекта', 'Время сбора', 'Описание']
-    for col, h in enumerate(headers):
-        worksheet.write(1, col, h, header_format)
+    for col, header in enumerate(HEADERS):
+        worksheet.write(1, col, header, header_format)
 
-    start_row = 2
-    for row_idx, proj in enumerate(projects):
-        row = start_row + row_idx
-        worksheet.write(row, 0, proj.get('name', ''), cell_format)
-        worksheet.write(row, 1, proj.get('collection_time', ''), cell_format)
-        worksheet.write(row, 2, proj.get('description', ''), cell_format)
+    for row_number, proj in enumerate(projects, start=2):
+        if not isinstance(proj, dict):
+            raise TypeError(
+                'Каждый элемент projects должен быть словарем, '
+                f'получен {type(proj)}')
 
-    total_row = start_row + len(projects)
+        worksheet.write(row_number, 0, proj.get('name', ''), cell_format)
+        worksheet.write(
+            row_number, 1, proj.get('collection_time', ''), cell_format)
+        worksheet.write(
+            row_number, 2, proj.get('description', ''), cell_format)
+
+    total_row = len(projects) + 2
     worksheet.write(total_row, 0, 'Всего проектов:', total_format)
     worksheet.write(total_row, 1, len(projects), total_format)
 
@@ -83,6 +99,4 @@ async def create_simple_report(
     output.seek(0)
 
     await yandex_client.upload_file(upload_url, output.getvalue())
-    public_url = await yandex_client.publish_file(file_path)
-
-    return public_url
+    return await yandex_client.publish_file(file_path)

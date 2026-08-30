@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     ALL_USERS: ClassVar[str] = '__Для всех пользователей:__ '
     yandex_disk_token: Optional[str] = None
     report_format: str = '%Y/%m/%d %H:%M:%S'
+    yandex_disk_base_url: str = 'https://cloud-api.yandex.net/v1/disk'
 
 
 settings = Settings()

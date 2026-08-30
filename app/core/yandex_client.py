@@ -2,13 +2,24 @@ from typing import Optional
 
 import httpx
 from fastapi import HTTPException, status
+from httpx import HTTPStatusError
+
+from app.core.config import settings
+from app.core.exceptions import FolderAlreadyExistsError, YandexDiskError
+
+BASE_URL = settings.yandex_disk_base_url
+HEADERS_AUTHORIZATION_KEY = (
+    {'Authorization': f'OAuth {settings.yandex_disk_token}'})
+MIME_TYPE_XLSX = (
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+RESOURCES_PATH = f'{BASE_URL}/resources'
+UPLOAD_PATH = f'{RESOURCES_PATH}/upload'
+PUBLISH_PATH = f'{RESOURCES_PATH}/publish'
 
 
 class YandexDiskClient:
-    def __init__(self, token: str):
-        self.token = token
-        self.base_url = 'https://cloud-api.yandex.net/v1/disk'
-        self.headers = {'Authorization': f'OAuth {token}'}
+    def __init__(self) -> None:
         self._client: Optional[httpx.AsyncClient] = None
 
     async def __aenter__(self):
@@ -23,76 +34,64 @@ class YandexDiskClient:
         path = f'disk:/{folder}'
         try:
             resp = await self._client.put(
-                f'{self.base_url}/resources',
-                headers=self.headers,
+                RESOURCES_PATH,
+                headers={HEADERS_AUTHORIZATION_KEY},
                 params={'path': path},
             )
             resp.raise_for_status()
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code != 409:
-                raise
+        except HTTPStatusError as e:
+            if e.response.status_code == httpx.HTTPStatus.CONFLICT:
+                raise FolderAlreadyExistsError from e
+            raise YandexDiskError from e
 
     async def create_excel_file(
-            self, title: str,
-            folder: str = 'QRKot Reports') -> tuple[str, str]:
+        self, title: str, folder: str = 'QRKot Reports'
+    ) -> tuple[str, str]:
         await self._create_folder(folder)
         file_path = f'disk:/{folder}/{title}.xlsx'
 
         resp = await self._client.get(
-            f'{self.base_url}/resources/upload',
-            headers=self.headers,
+            UPLOAD_PATH,
+            headers={HEADERS_AUTHORIZATION_KEY},
             params={'path': file_path, 'overwrite': 'true'},
         )
         resp.raise_for_status()
 
-        data = resp.json()
-        upload_url = data.get('href')
-        if not upload_url:
-            raise ValueError('Не удалось получить ссылку для загрузки файла')
-
+        upload_url = resp.json().get('href')
         return upload_url, file_path
 
     async def upload_file(self, upload_url: str, content: bytes) -> None:
         resp = await self._client.put(
             upload_url,
             content=content,
-            headers={
-                'Content-Type': (
-                    'application/vnd.openxmlformats-officedocument.'
-                    'spreadsheetml.sheet')
-            }
+            headers={'Content-Type': MIME_TYPE_XLSX},
         )
         resp.raise_for_status()
 
     async def publish_file(self, file_path: str) -> str:
         resp_pub = await self._client.put(
-            f'{self.base_url}/resources/publish',
-            headers=self.headers,
+            PUBLISH_PATH,
+            headers={HEADERS_AUTHORIZATION_KEY},
             params={'path': file_path},
         )
         resp_pub.raise_for_status()
+
         resp_info = await self._client.get(
-            f'{self.base_url}/resources',
-            headers=self.headers,
+            RESOURCES_PATH,
+            headers={HEADERS_AUTHORIZATION_KEY},
             params={'path': file_path},
         )
         resp_info.raise_for_status()
-        data = resp_info.json()
-        public_url = data.get('public_url')
-        if not public_url:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail='Не удалось получить публичную ссылку от Яндекс Диска',
-            )
+
+        public_url = resp_info.json().get('public_url')
         return public_url
 
 
 async def get_yandex_client():
-    from app.core.config import settings
     if not settings.yandex_disk_token:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail='Яндекс Диск не настроен: добавьте YANDEX_DISK_TOKEN в .env'
         )
-    async with YandexDiskClient(settings.yandex_disk_token) as client:
+    async with YandexDiskClient() as client:
         yield client
