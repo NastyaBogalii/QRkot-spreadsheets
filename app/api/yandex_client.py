@@ -26,7 +26,7 @@ async def generate_report(
     yandex_client: YandexDiskClient = Depends(get_yandex_client),
 ) -> str:
     projects_orm = (
-        await charity_project_crud.get_closed_fully_invested_projects(session))
+        await charity_project_crud.get_closed(session))
 
     projects_orm.sort(
         key=lambda p: (p.close_date - p.create_date).total_seconds(),
@@ -44,20 +44,8 @@ async def generate_report(
 
     try:
         return await create_simple_report(yandex_client, projects)
-    except YandexDiskError as e:
+    except (YandexDiskError, HTTPError) as e:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f'Ошибка работы с Яндекс Диском: {e}',
-        ) from e
-
-    except HTTPError as e:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f'Сетевая ошибка при обращении к внешнему сервису: {e}',
-        ) from e
-
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f'Внутренняя ошибка сервиса при формировании отчёта: {e}',
+            detail=f'{e}'
         ) from e

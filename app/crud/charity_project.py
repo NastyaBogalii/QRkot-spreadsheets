@@ -8,7 +8,7 @@ class CharityProjectCRUD(BaseCRUD[CharityProject]):
     def __init__(self) -> None:
         super().__init__(CharityProject)
 
-    async def get_closed_fully_invested_projects(
+    async def get_closed(
             self, session) -> list[CharityProject]:
         return (
             await session.execute(

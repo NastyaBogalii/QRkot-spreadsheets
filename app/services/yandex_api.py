@@ -7,7 +7,6 @@ import xlsxwriter
 from app.core.config import settings
 from app.core.yandex_client import YandexDiskClient
 
-# Константы модуля: форматы и заголовки
 TITLE_FORMAT_PARAMS = {'bold': True, 'font_size': 14}
 HEADER_FORMAT_PARAMS = {
     'bold': True,
@@ -25,6 +24,9 @@ TOTAL_FORMAT_PARAMS = {
 }
 
 HEADERS = ['Название проекта', 'Время сбора', 'Описание']
+
+MAX_ROWS_PER_SHEET = 1_000_000
+MAX_COLS_PER_SHEET = 16_384
 
 
 def format_time_delta(delta: timedelta) -> str:
@@ -44,31 +46,33 @@ async def create_simple_report(
     yandex_client: YandexDiskClient,
     projects: List[Dict[str, Any]],
 ) -> str:
-    if projects is None:
-        raise ValueError('Параметр projects не может быть None')
-    if not isinstance(projects, list):
-        raise TypeError('projects должен быть списком')
+    if len(projects) >= MAX_ROWS_PER_SHEET:
+        raise ValueError(
+            (f'Количество проектов ({len(projects)}) '
+             f'превышает лимит строк на листе ({MAX_ROWS_PER_SHEET})')
+        )
+    if len(HEADERS) >= MAX_COLS_PER_SHEET:
+        raise ValueError('Количество колонок превышает лимит Яндекс Диска')
+
     now_str = datetime.now().strftime(settings.report_format)
     safe_name = (
-        f'report_{now_str}'
-        .replace(':', '-')
-        .replace(' ', '_')
-        .replace('/', '-')
-    )
-    max_name_length = 255
-    if len(safe_name) > max_name_length:
-        safe_name = safe_name[:max_name_length]
+        f'report_{now_str}'.replace(
+            ':', '-').replace(' ', '_').replace('/', '-'))
+
     upload_url, file_path = await yandex_client.create_excel_file(
         safe_name,
         folder='QRKot Reports',
     )
+
     output = io.BytesIO()
     workbook = xlsxwriter.Workbook(output)
     worksheet = workbook.add_worksheet('Projects')
+
     title_format = workbook.add_format(TITLE_FORMAT_PARAMS)
     header_format = workbook.add_format(HEADER_FORMAT_PARAMS)
     cell_format = workbook.add_format(CELL_FORMAT_PARAMS)
     total_format = workbook.add_format(TOTAL_FORMAT_PARAMS)
+
     worksheet.merge_range(
         'A1:C1', f'Отчёт по проектам — {now_str}', title_format)
 
@@ -79,9 +83,11 @@ async def create_simple_report(
         if not isinstance(proj, dict):
             raise TypeError(
                 'Каждый элемент projects должен быть словарем, '
-                f'получен {type(proj)}')
+                f'получен {type(proj)}'
+            )
 
-        worksheet.write(row_number, 0, proj.get('name', ''), cell_format)
+        worksheet.write(
+            row_number, 0, proj.get('name', ''), cell_format)
         worksheet.write(
             row_number, 1, proj.get('collection_time', ''), cell_format)
         worksheet.write(

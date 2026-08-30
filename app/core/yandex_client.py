@@ -5,7 +5,7 @@ from fastapi import HTTPException, status
 from httpx import HTTPStatusError
 
 from app.core.config import settings
-from app.core.exceptions import FolderAlreadyExistsError, YandexDiskError
+from app.core.exceptions import YandexDiskError
 
 BASE_URL = settings.yandex_disk_base_url
 HEADERS_AUTHORIZATION_KEY = (
@@ -40,8 +40,6 @@ class YandexDiskClient:
             )
             resp.raise_for_status()
         except HTTPStatusError as e:
-            if e.response.status_code == httpx.HTTPStatus.CONFLICT:
-                raise FolderAlreadyExistsError from e
             raise YandexDiskError from e
 
     async def create_excel_file(
@@ -56,9 +54,7 @@ class YandexDiskClient:
             params={'path': file_path, 'overwrite': 'true'},
         )
         resp.raise_for_status()
-
-        upload_url = resp.json().get('href')
-        return upload_url, file_path
+        return resp.json()['href'], file_path
 
     async def upload_file(self, upload_url: str, content: bytes) -> None:
         resp = await self._client.put(
@@ -83,8 +79,7 @@ class YandexDiskClient:
         )
         resp_info.raise_for_status()
 
-        public_url = resp_info.json().get('public_url')
-        return public_url
+        return resp_info.json()['public_url']
 
 
 async def get_yandex_client():

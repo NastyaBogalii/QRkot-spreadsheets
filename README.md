@@ -44,8 +44,8 @@
 ## Инструкция по развёртыванию:
 1. Загрузите проект и перейдите в его директорию:
 ```
-git clone git@github.com:NastyaBogalii/cat-charity-2.git
-cd cat-charity-2
+git clone git@github.com:NastyaBogalii/QRkot-spreadsheets.git
+cd QRkot-spreadsheets
 ```
 - В дальнейшем вариации Python:
    ```python
@@ -82,6 +82,5 @@ $ uvicorn app.main:app
 
 ## Автор
 
-* **ФИО:** Богалий Анастасия Валентиновна
 * **Email:** [djessika1213@gmail.com](mailto:djessika1213@gmail.com)
 * **GitHub:** [Анастасия Богалий](https://github.com/NastyaBogalii)
